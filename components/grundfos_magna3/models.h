@@ -35,13 +35,17 @@ inline constexpr PumpModel MODEL_25_40{
 };
 
 // Get model by name
-inline constexpr const PumpModel* get_model(const char* model_name) {
+inline const PumpModel* get_model(const char* model_name) {
   if (model_name == nullptr) return &MODEL_25_80;  // Default
 
-  if (model_name[0] == '2' && model_name[1] == '5' && model_name[2] == '-') {
-    if (model_name[3] == '8') return &MODEL_25_80;
-    if (model_name[3] == '6') return &MODEL_25_60;
-    if (model_name[3] == '4') return &MODEL_25_40;
+  // Search for "25-X" pattern anywhere in the string
+  for (int i = 0; model_name[i] != '\0'; i++) {
+    if (model_name[i] == '2' && model_name[i+1] == '5' && model_name[i+2] == '-') {
+      if (model_name[i+3] == '8') return &MODEL_25_80;
+      if (model_name[i+3] == '6') return &MODEL_25_60;
+      if (model_name[i+3] == '4') return &MODEL_25_40;
+      break;
+    }
   }
 
   return &MODEL_25_80;  // Default fallback

@@ -46,6 +46,7 @@ ble_client:
   auto_connect: true
 grundfos_magna3:
   id: magna3
+  pump_model: "MAGNA3 25-80"
   ble_client_id: magna3_ble
   update_interval: 30s
   request_encryption: true

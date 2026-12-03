@@ -3,6 +3,7 @@
 #include "telemetry.h"
 #include "control_mode.h"
 #include "operating_mode.h"
+#include "models.h"
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
 #include <algorithm>
@@ -91,7 +92,8 @@ void Magna3::write_number_setpoint(uint8_t mode, float value) {
              active < 0 ? "Unknown" : protocol::CONTROL_MODES[active].name);
     return;
   }
-  const auto cfg = protocol::setpoint_config(mode);
+  const auto model = get_model(pump_model_name_);
+  const auto cfg = protocol::setpoint_config(mode, model);
   if (!cfg.writable) {
     ESP_LOGW(TAG, "Setpoint write rejected: %s controls setpoint automatically", protocol::CONTROL_MODES[active].name);
     return;
@@ -138,13 +140,14 @@ void Magna3::write_setpoint_(float value) {
     ESP_LOGW(TAG, "Cannot set setpoint: unknown control mode 0x%02X", mode);
     return;
   }
-  const auto cfg = protocol::setpoint_config(mode);
+  const auto model = get_model(pump_model_name_);
+  const auto cfg = protocol::setpoint_config(mode, model);
   if (!cfg.writable) {
     ESP_LOGW(TAG, "Setpoint write rejected: %s controls setpoint automatically", protocol::CONTROL_MODES[index].name);
     return;
   }
   uint16_t raw;
-  if (!protocol::setpoint_to_raw(mode, value, raw)) {
+  if (!protocol::setpoint_to_raw(mode, value, raw, model)) {
     ESP_LOGW(TAG, "Setpoint must be finite");
     return;
   }
@@ -335,8 +338,9 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
         status_clear_warning();
         float value;
         const uint8_t mode = setpoint_context_.mode;
-        if (setpoint_context_.accept() && protocol::setpoint_from_raw(mode, raw, value)) {
-          const auto cfg = protocol::setpoint_config(mode);
+        const auto model = get_model(pump_model_name_);
+        if (setpoint_context_.accept() && protocol::setpoint_from_raw(mode, raw, value, model)) {
+          const auto cfg = protocol::setpoint_config(mode, model);
           ESP_LOGD(TAG, "Setpoint readback: mode=%s raw=0x%04X value=%.3f %s",
                    protocol::CONTROL_MODES[protocol::mode_index(mode)].name, raw, value, cfg.unit);
           // publish_state never invokes control(): only the matching number is updated.

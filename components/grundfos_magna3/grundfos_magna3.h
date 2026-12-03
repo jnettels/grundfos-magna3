@@ -6,6 +6,7 @@
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "setpoint.h"
+#include "models.h"
 #include <vector>
 #include <array>
 #include "esphome/components/sensor/sensor.h"
@@ -42,6 +43,9 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void set_operating_mode_text(text_sensor::TextSensor *value) { operating_mode_text_ = value; telemetry_enabled_ = true; }
   void set_pump_address(uint8_t address) { pump_address_ = address; }
   void set_flow_range(float min_flow, float max_flow) { flow_min_ = min_flow; flow_max_ = max_flow; }
+  float get_flow_min() const { return flow_min_; }
+  float get_flow_max() const { return flow_max_; }
+  void set_pump_model_name(const char* name) { pump_model_name_ = name; }
   void write_pump_running(bool value);
   void write_control_mode(const std::string &value);
   void set_number(uint8_t mode, SetpointNumber *number) { numbers_[mode] = number; telemetry_enabled_ = true; }
@@ -94,5 +98,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   uint8_t failures_{0};
   uint8_t pump_address_{0x20};
   float flow_min_{1.2f}, flow_max_{10.5f};
+  const char* pump_model_name_{"MAGNA3 25-80"};
 };
+
 }  // namespace esphome::grundfos_magna3
