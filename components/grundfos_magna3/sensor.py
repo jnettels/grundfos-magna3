@@ -15,9 +15,10 @@ SENSORS = (
     ("liquid_temperature", "°C", 0, "temperature", "measurement"),
     ("control_source_raw", None, 0, None, None),
     ("energy_consumption", "kWh", 0, "energy", "total_increasing"),
-    ("head", "m", 1, None, "measurement"),
+    ("head", "m", 1, "distance", "measurement"),
     ("number_of_starts", None, 0, None, "total_increasing"),
     ("control_mode_raw", None, 0, None, None),
+    ("volume_flow", "m³/h", 1, "volume_flow_rate", "measurement"),
 )
 
 def schema(unit, accuracy, device_class, state_class):

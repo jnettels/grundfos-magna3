@@ -319,7 +319,7 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
       const char *mode_ack = protocol::mode_ack(rx_.data(), length);
       protocol::Telemetry telemetry;
       uint16_t raw;
-      if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry, pump_address_)) {
+      if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry, pump_address_, flow_min_, flow_max_)) {
         telemetry_pending_ = false;
         cancel_timeout("telemetry_timeout");
         publish_control_mode_(static_cast<uint8_t>(telemetry.values[11]));

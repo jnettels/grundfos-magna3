@@ -41,6 +41,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void set_running_switch(PumpRunningSwitch *value) { running_switch_ = value; telemetry_enabled_ = true; }
   void set_operating_mode_text(text_sensor::TextSensor *value) { operating_mode_text_ = value; telemetry_enabled_ = true; }
   void set_pump_address(uint8_t address) { pump_address_ = address; }
+  void set_flow_range(float min_flow, float max_flow) { flow_min_ = min_flow; flow_max_ = max_flow; }
   void write_pump_running(bool value);
   void write_control_mode(const std::string &value);
   void set_number(uint8_t mode, SetpointNumber *number) { numbers_[mode] = number; telemetry_enabled_ = true; }
@@ -66,7 +67,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void process_mode_write_();
   void publish_control_mode_(uint8_t raw);
   void poll_telemetry_();
-  std::array<sensor::Sensor *, 12> telemetry_sensors_{};
+  std::array<sensor::Sensor *, 13> telemetry_sensors_{};
   bool telemetry_enabled_{false}, telemetry_pending_{false};
   uint32_t last_telemetry_poll_{0};
   bool send_(uint8_t *data, size_t size);
@@ -92,5 +93,6 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   uint32_t received_at_{0};
   uint8_t failures_{0};
   uint8_t pump_address_{0x20};
+  float flow_min_{1.2f}, flow_max_{10.5f};
 };
 }  // namespace esphome::grundfos_magna3

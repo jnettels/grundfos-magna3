@@ -23,9 +23,19 @@ inline float head_meters(uint8_t raw) {
   const float head = 0.07767643f * raw - 0.02687265f;
   return head < 0.0f ? 0.0f : (head > 10.0f ? 10.0f : head);
 }
+// Flow conversion: scales raw byte value to m³/h based on pump model.
+// Different pump models have different flow ranges:
+// - MAGNA3 25-80: 1.2-10.5 m³/h (derived from measurements)
+// - MAGNA3 25-60: 1.2-10.5 m³/h (currently unknown!)
+// - MAGNA3 25-40: 0.9-7.875 m³/h (derived from measurements, results in 75% of 25-80 range)
+// Linear mapping: flow = min + (raw / 255.0) * (max - min)
+inline float flow_m3_per_h(uint8_t raw, float flow_min = 1.2f, float flow_max = 10.5f) {
+  return flow_min + (raw / 255.0f) * (flow_max - flow_min);
+}
 // Same entity order as sensor.py; new derived head and starts follow original sensors.
-struct Telemetry { std::array<float, 12> values; uint8_t operating_mode_raw; };
-inline bool read_telemetry(const uint8_t *f, size_t n, Telemetry &result, uint8_t pump_address = 0x20) {
+struct Telemetry { std::array<float, 13> values; uint8_t operating_mode_raw; };
+inline bool read_telemetry(const uint8_t *f, size_t n, Telemetry &result, uint8_t pump_address = 0x20,
+                          float flow_min = 1.2f, float flow_max = 10.5f) {
   // One complete APDU: 6 header + 16 values + 2 CRC bytes.
   // Reject trailing data as well as truncated frames; reassembly splits frames upstream.
   if (n != TELEMETRY_IDS.size() + 8 || f[0] != 0x24 || f[1] != TELEMETRY_IDS.size() + 4 || f[2] != 0xF8 || f[3] != pump_address ||
@@ -37,7 +47,8 @@ inline bool read_telemetry(const uint8_t *f, size_t n, Telemetry &result, uint8_
       d[2] / 10.0f, float(d[3]), float((uint16_t(d[4]) << 8) | d[5]),
       float(d[6]), float(d[7]), temperature, float(d[9]),
       float((uint16_t(d[10]) << 8) | d[11]) * 2.0f,
-      head_meters(d[6]), float((uint16_t(d[12]) << 8) | d[13]), float(d[14])};
+      head_meters(d[6]), float((uint16_t(d[12]) << 8) | d[13]), float(d[14]),
+      flow_m3_per_h(d[7], flow_min, flow_max)};
   result.operating_mode_raw = d[15];
   return true;
 }
