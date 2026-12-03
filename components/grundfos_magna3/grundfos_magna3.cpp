@@ -70,7 +70,7 @@ void Magna3::update() {
   if (!ready_ || pending_ || telemetry_pending_ || (mode_write_ == ModeWrite::WAIT_ACK || mode_write_ == ModeWrite::READBACK)) return;
   if (protocol::mode_index(setpoint_context_.mode) < 0) return;
   setpoint_context_.begin_read();
-  auto frame = protocol::get();
+  auto frame = protocol::get(pump_address_);
   if (!send_(frame.data(), frame.size())) return;
   pending_ = awaiting_get_ = true;
   set_timeout("read_timeout", 5000, [this]() {
@@ -155,7 +155,7 @@ void Magna3::write_setpoint_(float value) {
   if (mode != pending_setpoint_mode_ || operating_mode_ != 0) {
     cancel_setpoint_("mode changed before SET"); return;
   }
-  auto frame = protocol::set(raw);
+  auto frame = protocol::set(raw, pump_address_);
   if (!send_(frame.data(), frame.size())) return;
   ESP_LOGD(TAG, "Setpoint %s: %.3f %s -> raw=%u", protocol::CONTROL_MODES[index].name,
            std::clamp(value, cfg.min_value, cfg.max_value), cfg.unit, raw);
@@ -268,7 +268,7 @@ void Magna3::poll_telemetry_() {
   const uint32_t now = millis();
   if (now - last_telemetry_poll_ < 5000) return;
   last_telemetry_poll_ = now;
-  auto frame = protocol::telemetry_get();
+  auto frame = protocol::telemetry_get(pump_address_);
   // GENI is a byte stream. Default ATT MTU 23 allows 20 bytes per write.
   // Keep the single bulk request, split into two paced BLE writes.
   if (!send_(frame.data(), 20)) return;
@@ -319,7 +319,7 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
       const char *mode_ack = protocol::mode_ack(rx_.data(), length);
       protocol::Telemetry telemetry;
       uint16_t raw;
-      if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry)) {
+      if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry, pump_address_)) {
         telemetry_pending_ = false;
         cancel_timeout("telemetry_timeout");
         publish_control_mode_(static_cast<uint8_t>(telemetry.values[11]));
@@ -328,7 +328,7 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
         ESP_LOGD(TAG, "MAGNA3 starts=%.0f", telemetry.values[10]);
         for (size_t index = 0; index < telemetry_sensors_.size(); index++)
           if (telemetry_sensors_[index]) telemetry_sensors_[index]->publish_state(telemetry.values[index]);
-      } else if (awaiting_get_ && protocol::read_value(rx_.data(), length, raw, awaiting_get_)) {
+      } else if (awaiting_get_ && protocol::read_value(rx_.data(), length, raw, pump_address_, awaiting_get_)) {
         pending_ = awaiting_get_ = false;
         failures_ = 0;
         cancel_timeout("read_timeout");

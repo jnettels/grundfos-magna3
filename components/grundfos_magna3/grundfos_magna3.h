@@ -40,6 +40,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void set_mode_select(ControlModeSelect *value) { mode_select_ = value; telemetry_enabled_ = true; }
   void set_running_switch(PumpRunningSwitch *value) { running_switch_ = value; telemetry_enabled_ = true; }
   void set_operating_mode_text(text_sensor::TextSensor *value) { operating_mode_text_ = value; telemetry_enabled_ = true; }
+  void set_pump_address(uint8_t address) { pump_address_ = address; }
   void write_pump_running(bool value);
   void write_control_mode(const std::string &value);
   void set_number(uint8_t mode, SetpointNumber *number) { numbers_[mode] = number; telemetry_enabled_ = true; }
@@ -90,5 +91,6 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   bool request_encryption_{false}, authenticating_{false};
   uint32_t received_at_{0};
   uint8_t failures_{0};
+  uint8_t pump_address_{0x20};
 };
 }  // namespace esphome::grundfos_magna3

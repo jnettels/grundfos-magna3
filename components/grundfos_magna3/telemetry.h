@@ -5,11 +5,11 @@ namespace esphome::grundfos_magna3::protocol {
 // Append starts bytes to preserve the original twelve payload offsets.
 inline constexpr std::array<uint8_t, 16> TELEMETRY_IDS{
     0x18, 0x19, 0x1E, 0x22, 0x23, 0x24, 0x25, 0x27, 0x3A, 0x5A, 0x98, 0x99, 0x0B, 0x0C, 0x70, 0x55};
-inline std::array<uint8_t, TELEMETRY_IDS.size() + 8> telemetry_get() {
+inline std::array<uint8_t, TELEMETRY_IDS.size() + 8> telemetry_get(uint8_t pump_address = 0x20) {
   std::array<uint8_t, TELEMETRY_IDS.size() + 8> frame{};
   frame[0] = 0x27;
   frame[1] = TELEMETRY_IDS.size() + 4;
-  frame[2] = 0x20;
+  frame[2] = pump_address;
   frame[3] = 0xF8;
   frame[4] = 0x02;
   frame[5] = TELEMETRY_IDS.size();
@@ -25,10 +25,10 @@ inline float head_meters(uint8_t raw) {
 }
 // Same entity order as sensor.py; new derived head and starts follow original sensors.
 struct Telemetry { std::array<float, 12> values; uint8_t operating_mode_raw; };
-inline bool read_telemetry(const uint8_t *f, size_t n, Telemetry &result) {
+inline bool read_telemetry(const uint8_t *f, size_t n, Telemetry &result, uint8_t pump_address = 0x20) {
   // One complete APDU: 6 header + 16 values + 2 CRC bytes.
   // Reject trailing data as well as truncated frames; reassembly splits frames upstream.
-  if (n != TELEMETRY_IDS.size() + 8 || f[0] != 0x24 || f[1] != TELEMETRY_IDS.size() + 4 || f[2] != 0xF8 || f[3] != 0x20 ||
+  if (n != TELEMETRY_IDS.size() + 8 || f[0] != 0x24 || f[1] != TELEMETRY_IDS.size() + 4 || f[2] != 0xF8 || f[3] != pump_address ||
       f[4] != 0x02 || f[5] != TELEMETRY_IDS.size()) return false;
   if (crc(f + 1, n - 3) != ((uint16_t(f[n - 2]) << 8) | f[n - 1])) return false;
   const auto *d = f + 6;
