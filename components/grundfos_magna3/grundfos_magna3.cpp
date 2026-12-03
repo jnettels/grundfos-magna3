@@ -54,7 +54,9 @@ void Magna3::reconnect_(const char *reason) {
 }
 bool Magna3::send_(uint8_t *data, size_t size) {
   if (!ready_) return false;
-  ESP_LOGD(TAG, "TX %s", format_hex_pretty(data, size).c_str());
+  char tx_buffer[format_hex_pretty_size(100)];
+  format_hex_pretty_to(tx_buffer, data, std::min(size, (size_t)100));
+  ESP_LOGD(TAG, "TX %s", tx_buffer);
   const auto status = esp_ble_gattc_write_char(parent()->get_gattc_if(), parent()->get_conn_id(),
       handle_, size, data, ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE);
   if (status != ESP_OK) {
@@ -290,7 +292,9 @@ void Magna3::loop() {
   }
 }
 void Magna3::receive_(const uint8_t *data, size_t size) {
-  ESP_LOGD(TAG, "RX %s", format_hex_pretty(data, size).c_str());
+  char rx_buffer[format_hex_pretty_size(100)];
+  format_hex_pretty_to(rx_buffer, data, std::min(size, (size_t)100));
+  ESP_LOGD(TAG, "RX %s", rx_buffer);
   received_at_ = millis();
   // Feed bytes individually so large notifications cannot grow the buffer unbounded.
   for (size_t i = 0; i < size; i++) {
@@ -303,7 +307,9 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
       }
       const size_t length = size_t(rx_[1]) + 4;
       if (rx_.size() < length) break;
-      ESP_LOGD(TAG, "RX frame %s", format_hex_pretty(rx_.data(), length).c_str());
+      char frame_buffer[format_hex_pretty_size(100)];
+      format_hex_pretty_to(frame_buffer, rx_.data(), std::min(length, (size_t)100));
+      ESP_LOGD(TAG, "RX frame %s", frame_buffer);
       const auto expected = (uint16_t(rx_[length - 2]) << 8) | rx_[length - 1];
       if (protocol::crc(rx_.data() + 1, length - 3) != expected) {
         ESP_LOGW(TAG, "Invalid GENI CRC");
@@ -352,8 +358,10 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
           else ESP_LOGD(TAG, "RX class03 ACK: success");
           mode_write_ = ModeWrite::READBACK;
         } else {
+          char ack_buffer[format_hex_pretty_size(100)];
+          format_hex_pretty_to(ack_buffer, rx_.data(), std::min(length, (size_t)100));
           ESP_LOGW(TAG, "RX class03 ACK: unexpected response %s (%s)",
-                   format_hex_pretty(rx_.data(), length).c_str(), mode_ack ? mode_ack : "invalid ACK format");
+                   ack_buffer, mode_ack ? mode_ack : "invalid ACK format");
           cancel_setpoint_("unexpected class03 ACK");
           ESP_LOGW(TAG, "%s mode change not confirmed", operating_write_ ? "Operating" : "Control");
           cancel_timeout("mode_readback");
@@ -364,8 +372,10 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
                  rx_[4] == 0x0C && rx_[5] == 0 && pending_ && !awaiting_get_) {
         ESP_LOGD(TAG, "SET acknowledged; awaiting GET readback");
       } else {
+        char unrec_buffer[format_hex_pretty_size(100)];
+        format_hex_pretty_to(unrec_buffer, rx_.data(), std::min(length, (size_t)100));
         ESP_LOGW(TAG, "Unrecognized reply/ACK (not published): %s",
-                 format_hex_pretty(rx_.data(), length).c_str());
+                 unrec_buffer);
       }
       rx_.erase(rx_.begin(), rx_.begin() + length);
     }
