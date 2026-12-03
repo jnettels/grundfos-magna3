@@ -46,6 +46,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   float get_flow_min() const { return flow_min_; }
   float get_flow_max() const { return flow_max_; }
   void set_pump_model_name(const char* name) { pump_model_name_ = name; }
+  void set_discovery(bool value) { discovery_ = value; }
   void write_pump_running(bool value);
   void write_control_mode(const std::string &value);
   void set_number(uint8_t mode, SetpointNumber *number) { numbers_[mode] = number; telemetry_enabled_ = true; }
@@ -71,6 +72,11 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void process_mode_write_();
   void publish_control_mode_(uint8_t raw);
   void poll_telemetry_();
+  void run_probe_();
+  bool discovery_{false}, probe_waiting_{false};
+  size_t probe_step_{0};
+  uint8_t probe_class_{0};
+  uint32_t probe_started_at_{0}, probe_sent_at_{0};
   std::array<sensor::Sensor *, 13> telemetry_sensors_{};
   bool telemetry_enabled_{false}, telemetry_pending_{false};
   uint32_t last_telemetry_poll_{0};

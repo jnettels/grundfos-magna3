@@ -32,6 +32,13 @@ inline std::array<uint8_t, 11> set(uint16_t raw, uint8_t pump_address = 0x20) {
   checksum(frame);
   return frame;
 }
+// Discovery request for 8 consecutive IDs. os: 0 = GET, 3 = INFO (unit/zero/range per item).
+inline std::array<uint8_t, 16> probe_request(uint8_t pump_address, uint8_t data_class, uint8_t os, uint8_t first_id) {
+  std::array<uint8_t, 16> frame{0x27, 12, pump_address, 0xF8, data_class, uint8_t((os << 6) | 8)};
+  for (uint8_t i = 0; i < 8; i++) frame[6 + i] = first_id + i;
+  checksum(frame);
+  return frame;
+}
 // MAGNA3 captured response omits the item ID: 24 06 F8 E7 0C 02 HI LO CRC CRC.
 // Untagged values are only meaningful while awaiting our single-item GET.
 inline bool read_value(const uint8_t *f, size_t n, uint16_t &raw, uint8_t pump_address = 0x20, bool awaiting_get = false) {

@@ -34,6 +34,9 @@ void Magna3::reset_() {
   operating_write_ = false;
   setpoint_context_.invalidate();
   ready_ = pending_ = authenticating_ = awaiting_get_ = false;
+  probe_waiting_ = false;
+  probe_started_at_ = millis();
+  cancel_timeout("probe_timeout");
   telemetry_pending_ = false;
   last_telemetry_poll_ = millis();
   cancel_timeout("telemetry_timeout");
@@ -68,7 +71,7 @@ bool Magna3::send_(uint8_t *data, size_t size) {
   return true;
 }
 void Magna3::update() {
-  if (!ready_ || pending_ || telemetry_pending_ || (mode_write_ == ModeWrite::WAIT_ACK || mode_write_ == ModeWrite::READBACK)) return;
+  if (!ready_ || pending_ || telemetry_pending_ || probe_waiting_ || (mode_write_ == ModeWrite::WAIT_ACK || mode_write_ == ModeWrite::READBACK)) return;
   if (protocol::mode_index(setpoint_context_.mode) < 0) return;
   setpoint_context_.begin_read();
   auto frame = protocol::get(pump_address_);
@@ -266,7 +269,7 @@ void Magna3::publish_operating_mode_(uint8_t raw) {
   }
 }
 void Magna3::poll_telemetry_() {
-  if (!telemetry_enabled_ || !ready_ || pending_ || telemetry_pending_ ||
+  if (!telemetry_enabled_ || !ready_ || pending_ || telemetry_pending_ || probe_waiting_ ||
       mode_write_ == ModeWrite::QUEUED || mode_write_ == ModeWrite::WAIT_ACK) return;
   const uint32_t now = millis();
   if (now - last_telemetry_poll_ < 5000) return;
@@ -284,9 +287,41 @@ void Magna3::poll_telemetry_() {
     ESP_LOGW(TAG, "No valid class 0x02 telemetry reply in 5 seconds");
   });
 }
+// Opt-in discovery: sweeps IDs 0..255 of several GENI classes and logs raw replies so unknown data items
+// (strings, parameters, INFO scaling) can be decoded offline. Only GET/INFO requests are sent, never SET.
+struct ProbeTarget { uint8_t data_class, os; const char *name; };
+static constexpr ProbeTarget PROBE_TARGETS[] = {
+    {0x02, 3, "measured INFO"}, {0x02, 0, "measured GET"}, {0x04, 0, "parameter GET"},
+    {0x05, 0, "reference GET"}, {0x07, 0, "ASCII GET"}, {0x0C, 0, "class 0x0C GET"}};
+static constexpr size_t PROBE_CHUNKS = 32;  // 32 x 8 IDs
+void Magna3::run_probe_() {
+  if (!discovery_ || !ready_ || probe_waiting_ || pending_ || telemetry_pending_ ||
+      mode_write_ != ModeWrite::IDLE || setpoint_write_ != SetpointWrite::IDLE) return;
+  const uint32_t now = millis();
+  if (now - probe_started_at_ < 20000 || now - probe_sent_at_ < 400) return;
+  const size_t total = sizeof(PROBE_TARGETS) / sizeof(PROBE_TARGETS[0]) * PROBE_CHUNKS;
+  if (probe_step_ >= total) {
+    if (probe_step_ == total) ESP_LOGI(TAG, "PROBE finished");
+    probe_step_ = total + 1;
+    return;
+  }
+  const auto &target = PROBE_TARGETS[probe_step_ / PROBE_CHUNKS];
+  const uint8_t first_id = (probe_step_ % PROBE_CHUNKS) * 8;
+  auto frame = protocol::probe_request(pump_address_, target.data_class, target.os, first_id);
+  probe_sent_at_ = now;
+  probe_class_ = target.data_class;
+  probe_waiting_ = true;
+  if (!send_(frame.data(), frame.size())) { probe_waiting_ = false; return; }
+  set_timeout("probe_timeout", 1500, [this, target, first_id]() {
+    probe_waiting_ = false;
+    probe_step_++;
+    ESP_LOGI(TAG, "PROBE %s ids=0x%02X..0x%02X: no reply", target.name, first_id, first_id + 7);
+  });
+}
 void Magna3::loop() {
   process_setpoint_();
   process_mode_write_();
+  run_probe_();
   if (setpoint_context_.needs_read && mode_write_ == ModeWrite::IDLE) update();
   poll_telemetry_();
   if (!rx_.empty() && millis() - received_at_ > 2000) {
@@ -322,7 +357,16 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
       const char *mode_ack = protocol::mode_ack(rx_.data(), length);
       protocol::Telemetry telemetry;
       uint16_t raw;
-      if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry, pump_address_, flow_min_, flow_max_)) {
+      if (probe_waiting_ && rx_[0] == 0x24 && rx_[4] == probe_class_) {
+        const auto &target = PROBE_TARGETS[probe_step_ / PROBE_CHUNKS];
+        const uint8_t first_id = (probe_step_ % PROBE_CHUNKS) * 8;
+        char probe_buffer[format_hex_pretty_size(128)];
+        format_hex_pretty_to(probe_buffer, rx_.data(), std::min(length, (size_t)128));
+        ESP_LOGI(TAG, "PROBE %s ids=0x%02X..0x%02X: %s", target.name, first_id, first_id + 7, probe_buffer);
+        cancel_timeout("probe_timeout");
+        probe_waiting_ = false;
+        probe_step_++;
+      } else if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry, pump_address_, flow_min_, flow_max_)) {
         telemetry_pending_ = false;
         cancel_timeout("telemetry_timeout");
         publish_control_mode_(static_cast<uint8_t>(telemetry.values[11]));

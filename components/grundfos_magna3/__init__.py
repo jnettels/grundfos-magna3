@@ -38,6 +38,7 @@ def validate_pump_model(value):
 CONFIG_SCHEMA = cv.Schema({
     cv.GenerateID(): cv.declare_id(Magna3),
     cv.Optional("request_encryption", default=False): cv.boolean,
+    cv.Optional("discovery", default=False): cv.boolean,
     cv.Required("pump_model"): validate_pump_model,
     cv.Optional("pump_address"): cv.hex_int_range(min=0x00, max=0xFF),  # Can override model address
 }).extend(
@@ -47,6 +48,7 @@ CONFIG_SCHEMA = cv.Schema({
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     cg.add(var.set_request_encryption(config["request_encryption"]))
+    cg.add(var.set_discovery(config["discovery"]))
 
     # Get pump model configuration
     model_config = config["pump_model"]
