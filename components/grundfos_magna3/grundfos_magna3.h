@@ -29,6 +29,13 @@ class ControlModeSelect : public select::Select {
   void control(const std::string &value) override;
   Magna3 *parent_{};
 };
+class OperatingModeSelect : public select::Select {
+ public:
+  void set_parent(Magna3 *parent) { parent_ = parent; }
+ protected:
+  void control(const std::string &value) override;
+  Magna3 *parent_{};
+};
 class PumpRunningSwitch : public switch_::Switch {
  public:
   void set_parent(Magna3 *parent) { parent_ = parent; }
@@ -41,6 +48,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void set_mode_select(ControlModeSelect *value) { mode_select_ = value; telemetry_enabled_ = true; }
   void set_running_switch(PumpRunningSwitch *value) { running_switch_ = value; telemetry_enabled_ = true; }
   void set_operating_mode_text(text_sensor::TextSensor *value) { operating_mode_text_ = value; telemetry_enabled_ = true; }
+  void set_operating_mode_select(OperatingModeSelect *value) { operating_mode_select_ = value; telemetry_enabled_ = true; }
   void set_pump_address(uint8_t address) { pump_address_ = address; }
   void set_flow_range(float min_flow, float max_flow) { flow_min_ = min_flow; flow_max_ = max_flow; }
   float get_flow_min() const { return flow_min_; }
@@ -49,6 +57,7 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void set_discovery(bool value) { discovery_ = value; }
   void write_pump_running(bool value);
   void write_control_mode(const std::string &value);
+  void write_operating_mode(const std::string &value);
   void set_number(uint8_t mode, SetpointNumber *number) { numbers_[mode] = number; telemetry_enabled_ = true; }
   void set_request_encryption(bool value) { request_encryption_ = value; }
   void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) override;
@@ -66,6 +75,8 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   bool operating_write_{false};
   PumpRunningSwitch *running_switch_{};
   text_sensor::TextSensor *operating_mode_text_{};
+  OperatingModeSelect *operating_mode_select_{};
+  void queue_operating_mode_(int index);
   const char *requested_mode_name_() const;
   void publish_operating_mode_(uint8_t raw);
   ControlModeSelect *mode_select_{};

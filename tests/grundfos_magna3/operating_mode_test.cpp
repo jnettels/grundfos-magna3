@@ -4,20 +4,24 @@ using namespace esphome::grundfos_magna3;
 int main() {
   {
     const std::array<uint8_t,9> expected{0x27,0x05,0xE7,0xF8,0x03,0x81,0x06,0xE5,0x87};
-    assert(protocol::mode_command(protocol::OPERATING_MODES[0]) == expected);
+    assert(protocol::mode_command(protocol::OPERATING_MODES[0], 0xE7) == expected);
   }
   {
     const std::array<uint8_t,9> expected{0x27,0x05,0xE7,0xF8,0x03,0x81,0x05,0xD5,0xE4};
-    assert(protocol::mode_command(protocol::OPERATING_MODES[1]) == expected);
+    assert(protocol::mode_command(protocol::OPERATING_MODES[1], 0xE7) == expected);
   }
   {
     const std::array<uint8_t,9> expected{0x27,0x05,0xE7,0xF8,0x03,0x81,0x19,0x06,0x59};
-    assert(protocol::mode_command(protocol::OPERATING_MODES[2]) == expected);
+    assert(protocol::mode_command(protocol::OPERATING_MODES[2], 0xE7) == expected);
   }
   {
     const std::array<uint8_t,9> expected{0x27,0x05,0xE7,0xF8,0x03,0x81,0x1A,0x36,0x3A};
-    assert(protocol::mode_command(protocol::OPERATING_MODES[3]) == expected);
+    assert(protocol::mode_command(protocol::OPERATING_MODES[3], 0xE7) == expected);
   }
+  assert(protocol::operating_mode_index("Normal") == 0);
+  assert(protocol::operating_mode_index("Min") == 2);
+  assert(protocol::operating_mode_index("Max") == 3);
+  assert(protocol::operating_mode_index("Bogus") == -1);
   for (unsigned raw=0; raw<256; raw++) {
     const auto mode = protocol::operating_mode(raw);
     for (bool previous : {false, true}) {
@@ -32,5 +36,5 @@ int main() {
     }
   }
   const uint8_t ack[]{0x24,0x04,0xF8,0xE7,0x03,0x00,0x0D,0x89};
-  assert(std::strcmp(protocol::mode_ack(ack, sizeof(ack)), "OK") == 0);
+  assert(std::strcmp(protocol::mode_ack(ack, sizeof(ack), 0xE7), "OK") == 0);
 }

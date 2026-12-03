@@ -32,7 +32,7 @@ Constant Pressure, Proportional Pressure, Constant Curve, AUTOADAPT, Constant Te
 | Min | ON |
 | Max | ON |
 
-Pump Running means operating versus stopped, not “Normal only”. Switching ON requests Normal; OFF requests Stop. Min/Max are decoded and have internal command mappings, but there is no separate Min/Max control entity in 0.1.0. Readback of Min/Max never itself sends a command.
+Pump Running means operating versus stopped, not “Normal only”. Switching ON requests Normal; OFF requests Stop. An optional Operating Mode select (`type: operating_mode`) offers Min, Normal and Max; Stop stays on the Pump Running switch, and the select keeps its previous state while the pump is stopped. Readback of Min/Max never itself sends a command.
 
 ## Setpoints
 

@@ -188,6 +188,14 @@ select:
   web_server:
     sorting_group_id: grundfos_control
     sorting_weight: 30
+- platform: grundfos_magna3
+  type: operating_mode
+  grundfos_magna3_id: magna3
+  id: magna3_operating_mode_select
+  name: Operating Mode Select
+  web_server:
+    sorting_group_id: grundfos_control
+    sorting_weight: 25
 text_sensor:
 - platform: grundfos_magna3
   grundfos_magna3_id: magna3

@@ -8,6 +8,11 @@ inline constexpr std::array<ControlMode, 4> OPERATING_MODES{{
     {"Normal", 0x06, 0x00}, {"Stop", 0x05, 0x01},
     {"Min", 0x19, 0x02}, {"Max", 0x1A, 0x03},
 }};
+// OPERATING_MODES is indexed by raw value; returns -1 for unknown names.
+inline int operating_mode_index(const char *name) {
+  for (size_t i = 0; i < OPERATING_MODES.size(); i++) if (std::strcmp(OPERATING_MODES[i].name, name) == 0) return i;
+  return -1;
+}
 inline OperatingMode operating_mode(uint8_t raw) {
   // Only the low two bits encode Operating Mode; preserve higher bits in RX logs.
   return static_cast<OperatingMode>(raw & 0x03);

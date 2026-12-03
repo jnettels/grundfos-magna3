@@ -12,6 +12,7 @@ namespace esphome::grundfos_magna3 {
 static const char *const TAG = "grundfos_magna3";
 void PumpRunningSwitch::write_state(bool value) { parent_->write_pump_running(value); }
 void ControlModeSelect::control(const std::string &value) { parent_->write_control_mode(value); }
+void OperatingModeSelect::control(const std::string &value) { parent_->write_operating_mode(value); }
 void SetpointNumber::control(float value) { parent_->write_number_setpoint(control_mode_, value); }
 void Magna3::dump_config() {
   ESP_LOGCONFIG(TAG, "Grundfos MAGNA3: class 0x0C / parameter 0xCA, mode-dependent setpoint");
@@ -182,15 +183,23 @@ void Magna3::write_control_mode(const std::string &value) {
   requested_mode_ = index;
   mode_write_ = ModeWrite::QUEUED;
 }
-void Magna3::write_pump_running(bool value) {
+void Magna3::queue_operating_mode_(int index) {
   if (!ready_ || mode_write_ != ModeWrite::IDLE) {
     ESP_LOGW(TAG, "Operating mode rejected: disconnected or previous mode transaction pending");
     return;
   }
   if (setpoint_write_ != SetpointWrite::WAIT_NORMAL) cancel_setpoint_("Operating Mode command");
   operating_write_ = true;
-  requested_mode_ = value ? 0 : 1;  // Only Normal/Stop are writable from the switch.
+  requested_mode_ = index;
   mode_write_ = ModeWrite::QUEUED;
+}
+void Magna3::write_pump_running(bool value) {
+  queue_operating_mode_(value ? 0 : 1);  // The switch only writes Normal/Stop.
+}
+void Magna3::write_operating_mode(const std::string &value) {
+  const int index = protocol::operating_mode_index(value.c_str());
+  if (index < 0) { ESP_LOGW(TAG, "Invalid operating mode option: %s", value.c_str()); return; }
+  queue_operating_mode_(index);
 }
 const char *Magna3::requested_mode_name_() const {
   return operating_write_ ? protocol::OPERATING_MODES[requested_mode_].name
@@ -212,7 +221,7 @@ void Magna3::process_mode_write_() {
     clear_setpoints_();
   }
   mode_write_ = ModeWrite::WAIT_ACK;
-  auto frame = protocol::mode_command(mode);
+  auto frame = protocol::mode_command(mode, pump_address_);
   if (!send_(frame.data(), frame.size())) return;
   // Only class 03 writes the mode. Positive ACK enables confirmation by the existing GET.
   set_timeout("mode_readback", 12000, [this]() {
@@ -251,6 +260,8 @@ void Magna3::publish_operating_mode_(uint8_t raw) {
   const char *name = protocol::operating_mode_name(mode);
   ESP_LOGD(TAG, "Operating mode raw=0x%02X decoded=%s", raw, name);
   if (operating_mode_text_) operating_mode_text_->publish_state(name);
+  // Stop is not a select option; the Pump Running switch reports it.
+  if (operating_mode_select_ && operating_mode_select_->has_option(name)) operating_mode_select_->publish_state(name);
   bool running;
   if (!protocol::operating_running(mode, running)) {
     ESP_LOGD(TAG, "Unknown operating mode raw: 0x%02X", raw);
@@ -354,7 +365,7 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
         rx_.erase(rx_.begin());
         continue;
       }
-      const char *mode_ack = protocol::mode_ack(rx_.data(), length);
+      const char *mode_ack = protocol::mode_ack(rx_.data(), length, pump_address_);
       protocol::Telemetry telemetry;
       uint16_t raw;
       if (probe_waiting_ && rx_[0] == 0x24 && rx_[4] == probe_class_) {
@@ -399,7 +410,7 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
         } else {
           ESP_LOGD(TAG, "Setpoint raw=0x%04X not interpreted: automatic/unknown/changed mode 0x%02X", raw, mode);
         }
-      } else if (rx_[0] == 0x24 && rx_[2] == 0xF8 && rx_[3] == 0x20 && rx_[4] == 0x03 &&
+      } else if (rx_[0] == 0x24 && rx_[2] == 0xF8 && rx_[3] == pump_address_ && rx_[4] == 0x03 &&
                  (mode_write_ == ModeWrite::WAIT_ACK || mode_write_ == ModeWrite::READBACK)) {
         if (mode_ack && rx_[5] == 0) {
           if (operating_write_) ESP_LOGD(TAG, "RX operating mode class03 ACK: success");
@@ -416,7 +427,7 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
           mode_write_ = ModeWrite::IDLE;
           requested_mode_ = -1;
         }
-      } else if (length == 8 && rx_[0] == 0x24 && rx_[2] == 0xF8 && rx_[3] == 0x20 &&
+      } else if (length == 8 && rx_[0] == 0x24 && rx_[2] == 0xF8 && rx_[3] == pump_address_ &&
                  rx_[4] == 0x0C && rx_[5] == 0 && pending_ && !awaiting_get_) {
         ESP_LOGD(TAG, "SET acknowledged; awaiting GET readback");
       } else {
