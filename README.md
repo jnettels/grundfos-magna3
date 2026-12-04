@@ -79,7 +79,7 @@ Every 5 seconds the component reads class 0x02 (8 bit values). When the pump ans
 | Controlled By (text sensor `type: controlled_by`) | class 0x02 ID 90 | Bit 5 set: Grundfos GO/BLE took control, clear: Pump. Only two states have been observed. |
 | Pump Date and Time (text sensor `type: pump_clock`) | class 0x0E ID 30 (Unix time) | Formatted in the ESPHome time zone, like Grundfos GO. |
 
-Diagnostics: **Head Raw, Flow Raw, Control Source Raw, Control Mode Raw**. Operating Mode is a separate text sensor (`type: operating_mode`, the default). The full operating-status byte is retained in DEBUG logs.
+Diagnostics: **Head Raw, Flow Raw, Control Source Raw, Control Mode Raw**. These, the alarm/warning codes and logs, the controller settings and the Controlled By and Pump Date and Time text sensors default to `entity_category: diagnostic`; set `entity_category` in YAML to change that. Operating Mode is a separate text sensor (`type: operating_mode`, the default). The full operating-status byte is retained in DEBUG logs.
 
 The pump's own display values match these registers: Grundfos GO shows "calculated flow", head, speed, current and power from the same data. Heat energy monitoring, the external setpoint and the outdoor temperature are blank in the reports of the tested pump and are not exposed. Configuration flags of the report (FLOWLIMIT, night setback, local mode, key lock, analogue input, relays, application selection, multi-pump profile, alarm enables) could not yet be assigned to registers.
 

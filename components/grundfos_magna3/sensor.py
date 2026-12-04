@@ -2,6 +2,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import sensor
+from esphome.const import ENTITY_CATEGORY_DIAGNOSTIC
 from . import Magna3
 
 # key, unit, accuracy, device class, state class
@@ -36,8 +37,15 @@ SENSORS = (
     ("controller_integral_time", "s", 1, None, None),
 )
 
-def schema(unit, accuracy, device_class, state_class):
+# Raw values, alarm history and controller settings are diagnostic by default; YAML can override this.
+DIAGNOSTIC = {"head_raw", "flow_raw", "control_source_raw", "control_mode_raw", "alarm_code", "warning_code",
+              *(f"alarm_log_{i}" for i in range(1, 6)), *(f"warning_log_{i}" for i in range(1, 6)),
+              "controller_gain", "controller_integral_time"}
+
+def schema(key, unit, accuracy, device_class, state_class):
     options = {"accuracy_decimals": accuracy}
+    if key in DIAGNOSTIC:
+        options["entity_category"] = ENTITY_CATEGORY_DIAGNOSTIC
     if unit is not None:
         options["unit_of_measurement"] = unit
     if device_class is not None:
@@ -48,7 +56,7 @@ def schema(unit, accuracy, device_class, state_class):
 
 CONFIG_SCHEMA = cv.Schema({
     cv.Required("grundfos_magna3_id"): cv.use_id(Magna3),
-    **{cv.Optional(key): schema(unit, accuracy, device_class, state_class)
+    **{cv.Optional(key): schema(key, unit, accuracy, device_class, state_class)
        for key, unit, accuracy, device_class, state_class in SENSORS},
 })
 
