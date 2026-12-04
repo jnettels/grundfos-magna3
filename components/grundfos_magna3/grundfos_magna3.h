@@ -7,6 +7,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "setpoint.h"
 #include "models.h"
+#include "telemetry.h"
 #include <vector>
 #include <array>
 #include "esphome/components/sensor/sensor.h"
@@ -48,6 +49,8 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void set_mode_select(ControlModeSelect *value) { mode_select_ = value; telemetry_enabled_ = true; }
   void set_running_switch(PumpRunningSwitch *value) { running_switch_ = value; telemetry_enabled_ = true; }
   void set_operating_mode_text(text_sensor::TextSensor *value) { operating_mode_text_ = value; telemetry_enabled_ = true; }
+  void set_controlled_by_text(text_sensor::TextSensor *value) { controlled_by_text_ = value; telemetry_enabled_ = true; }
+  void set_pump_clock_text(text_sensor::TextSensor *value) { pump_clock_text_ = value; telemetry_enabled_ = true; }
   void set_operating_mode_select(OperatingModeSelect *value) { operating_mode_select_ = value; telemetry_enabled_ = true; }
   void set_pump_address(uint8_t address) { pump_address_ = address; }
   void set_flow_range(float min_flow, float max_flow) { flow_min_ = min_flow; flow_max_ = max_flow; }
@@ -75,6 +78,8 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   bool operating_write_{false};
   PumpRunningSwitch *running_switch_{};
   text_sensor::TextSensor *operating_mode_text_{};
+  text_sensor::TextSensor *controlled_by_text_{};
+  text_sensor::TextSensor *pump_clock_text_{};
   OperatingModeSelect *operating_mode_select_{};
   void queue_operating_mode_(int index);
   const char *requested_mode_name_() const;
@@ -83,12 +88,25 @@ class Magna3 : public PollingComponent, public ble_client::BLEClientNode {
   void process_mode_write_();
   void publish_control_mode_(uint8_t raw);
   void poll_telemetry_();
+  // Telemetry is read in stages: class 2 first, then the high precision class 14 and class 15 groups.
+  enum class Stage : uint8_t { CLASS2, MEASURED, CONFIG, NONE };
+  Stage telemetry_stage_{Stage::NONE};
+  bool extended_ok_{false};
+  uint8_t extended_failures_{0}, config_failures_{0}, config_cycle_{0};
+  uint32_t extended_retry_at_{0};
+  bool extended_due_();
+  Stage next_stage_(Stage stage);
+  void request_stage_(Stage stage);
+  void finish_stage_(Stage stage);
+  void send_paced_(std::vector<uint8_t> frame, size_t offset);
+  bool handle_telemetry_reply_(const uint8_t *frame, size_t length);
+  void publish_values_(const protocol::SensorValues &values, bool extended);
   void run_probe_();
   bool discovery_{false}, probe_waiting_{false};
   size_t probe_step_{0};
   uint8_t probe_class_{0};
   uint32_t probe_started_at_{0}, probe_sent_at_{0};
-  std::array<sensor::Sensor *, 13> telemetry_sensors_{};
+  std::array<sensor::Sensor *, protocol::slot::COUNT> telemetry_sensors_{};
   bool telemetry_enabled_{false}, telemetry_pending_{false};
   uint32_t last_telemetry_poll_{0};
   bool send_(uint8_t *data, size_t size);

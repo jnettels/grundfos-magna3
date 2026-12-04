@@ -1,13 +1,14 @@
-"""Class 0x02 bulk telemetry, with derived head and starts appended."""
+"""Telemetry sensors: class 0x02 bulk read, class 0x0E/0x0F high precision groups."""
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import sensor
 from . import Magna3
 
 # key, unit, accuracy, device class, state class
+# The order must match protocol::slot in telemetry.h.
 SENSORS = (
-    ("operating_hours", "h", 0, "duration", "total_increasing"),
-    ("motor_current", "A", 1, "current", "measurement"),
+    ("operating_hours", "h", 2, "duration", "total_increasing"),
+    ("motor_current", "A", 3, "current", "measurement"),
     ("power", "W", 0, "power", "measurement"),
     ("motor_speed", "rpm", 0, None, "measurement"),
     ("head_raw", None, 0, None, "measurement"),
@@ -15,10 +16,24 @@ SENSORS = (
     ("liquid_temperature", "°C", 0, "temperature", "measurement"),
     ("control_source_raw", None, 0, None, None),
     ("energy_consumption", "kWh", 0, "energy", "total_increasing"),
-    ("head", "m", 1, "distance", "measurement"),
+    ("head", "m", 2, "distance", "measurement"),
     ("number_of_starts", None, 0, None, "total_increasing"),
     ("control_mode_raw", None, 0, None, None),
-    ("volume_flow", "m³/h", 1, "volume_flow_rate", "measurement"),
+    ("volume_flow", "m³/h", 2, "volume_flow_rate", "measurement"),
+    ("alarm_code", None, 0, None, None),
+    ("warning_code", None, 0, None, None),
+    ("alarm_log_1", None, 0, None, None),
+    ("alarm_log_2", None, 0, None, None),
+    ("alarm_log_3", None, 0, None, None),
+    ("alarm_log_4", None, 0, None, None),
+    ("alarm_log_5", None, 0, None, None),
+    ("warning_log_1", None, 0, None, None),
+    ("warning_log_2", None, 0, None, None),
+    ("warning_log_3", None, 0, None, None),
+    ("warning_log_4", None, 0, None, None),
+    ("warning_log_5", None, 0, None, None),
+    ("controller_gain", None, 2, None, None),
+    ("controller_integral_time", "s", 1, None, None),
 )
 
 def schema(unit, accuracy, device_class, state_class):

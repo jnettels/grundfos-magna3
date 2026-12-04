@@ -6,6 +6,7 @@
 #include "models.h"
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
+#include "esphome/core/time.h"
 #include <algorithm>
 
 namespace esphome::grundfos_magna3 {
@@ -39,6 +40,10 @@ void Magna3::reset_() {
   probe_started_at_ = millis();
   cancel_timeout("probe_timeout");
   telemetry_pending_ = false;
+  telemetry_stage_ = Stage::NONE;
+  extended_ok_ = false;
+  extended_failures_ = config_failures_ = config_cycle_ = 0;
+  extended_retry_at_ = 0;
   last_telemetry_poll_ = millis();
   cancel_timeout("telemetry_timeout");
   cancel_timeout("telemetry_tail");
@@ -285,25 +290,142 @@ void Magna3::poll_telemetry_() {
   const uint32_t now = millis();
   if (now - last_telemetry_poll_ < 5000) return;
   last_telemetry_poll_ = now;
-  auto frame = protocol::telemetry_get(pump_address_);
-  // GENI is a byte stream. Default ATT MTU 23 allows 20 bytes per write.
-  // Keep the single bulk request, split into two paced BLE writes.
-  if (!send_(frame.data(), 20)) return;
+  request_stage_(Stage::CLASS2);
+}
+bool Magna3::extended_due_() {
+  if (extended_failures_ < 3) return true;
+  if (static_cast<int32_t>(millis() - extended_retry_at_) < 0) return false;
+  extended_failures_ = 2;  // A single retry after the back-off; one more failure restarts it.
+  return true;
+}
+// Class 14/15 are only requested after class 2 answered, so a pump without them cannot block the basic telemetry.
+Magna3::Stage Magna3::next_stage_(Stage stage) {
+  switch (stage) {
+    case Stage::CLASS2: return extended_due_() ? Stage::MEASURED : Stage::NONE;
+    case Stage::MEASURED:
+      // Configuration changes rarely: read it on every 12th cycle (once a minute).
+      return (config_failures_ < 3 && config_cycle_++ % 12 == 0) ? Stage::CONFIG : Stage::NONE;
+    default: return Stage::NONE;
+  }
+}
+void Magna3::send_paced_(std::vector<uint8_t> frame, size_t offset) {
+  // GENI is a byte stream. Default ATT MTU 23 allows 20 bytes per write; pace the chunks.
+  const size_t chunk = std::min<size_t>(20, frame.size() - offset);
+  if (!send_(frame.data() + offset, chunk)) return;
+  offset += chunk;
+  if (offset >= frame.size()) return;
+  set_timeout("telemetry_tail", 20, [this, frame = std::move(frame), offset]() mutable {
+    if (ready_ && telemetry_pending_) send_paced_(std::move(frame), offset);
+  });
+}
+void Magna3::request_stage_(Stage stage) {
+  std::vector<uint8_t> frame;
+  switch (stage) {
+    case Stage::CLASS2: {
+      const auto request = protocol::telemetry_get(pump_address_);
+      frame.assign(request.begin(), request.end());
+      break;
+    }
+    case Stage::MEASURED: {
+      const auto request = protocol::register_get(0x0E, protocol::EXTENDED_MEASURED_IDS, pump_address_);
+      frame.assign(request.begin(), request.end());
+      break;
+    }
+    case Stage::CONFIG: {
+      const auto request = protocol::register_get(0x0F, protocol::EXTENDED_CONFIG_IDS, pump_address_);
+      frame.assign(request.begin(), request.end());
+      break;
+    }
+    default: return;
+  }
+  telemetry_stage_ = stage;
   telemetry_pending_ = true;
-  set_timeout("telemetry_tail", 20, [this, frame]() mutable {
-    if (ready_ && telemetry_pending_) send_(frame.data() + 20, frame.size() - 20);
-  });
-  set_timeout("telemetry_timeout", 5000, [this]() {
+  set_timeout("telemetry_timeout", stage == Stage::CLASS2 ? 5000 : 1500, [this, stage]() {
     telemetry_pending_ = false;
-    ESP_LOGW(TAG, "No valid class 0x02 telemetry reply in 5 seconds");
+    telemetry_stage_ = Stage::NONE;
+    cancel_timeout("telemetry_tail");
+    if (stage == Stage::CLASS2) {
+      ESP_LOGW(TAG, "No valid class 0x02 telemetry reply in 5 seconds");
+    } else if (stage == Stage::MEASURED) {
+      ESP_LOGW(TAG, "No valid class 0x0E reply (%u/3)", unsigned(extended_failures_ + 1));
+      if (++extended_failures_ >= 3) {
+        extended_ok_ = false;
+        extended_retry_at_ = millis() + 60000;
+        ESP_LOGW(TAG, "High precision telemetry unavailable; using class 0x02 values, retrying in 60 s");
+      }
+    } else {
+      ESP_LOGW(TAG, "No valid class 0x0F reply (%u/3)", unsigned(config_failures_ + 1));
+      config_failures_++;
+    }
   });
+  send_paced_(std::move(frame), 0);
+}
+void Magna3::finish_stage_(Stage stage) {
+  telemetry_pending_ = false;
+  telemetry_stage_ = Stage::NONE;
+  cancel_timeout("telemetry_timeout");
+  cancel_timeout("telemetry_tail");
+  const Stage next = next_stage_(stage);
+  if (next != Stage::NONE) request_stage_(next);
+}
+// Values that the current group does not provide are NaN and are skipped. While the class 14 group answers, it
+// replaces the coarser class 2 values of the same quantities.
+void Magna3::publish_values_(const protocol::SensorValues &values, bool extended) {
+  for (size_t index = 0; index < values.size(); index++) {
+    if (!telemetry_sensors_[index] || std::isnan(values[index])) continue;
+    if (!extended && extended_ok_ && protocol::extended_overrides(index)) continue;
+    telemetry_sensors_[index]->publish_state(values[index]);
+  }
+}
+bool Magna3::handle_telemetry_reply_(const uint8_t *frame, size_t length) {
+  const Stage stage = telemetry_stage_;
+  if (stage == Stage::CLASS2) {
+    protocol::Telemetry telemetry;
+    const auto *model = get_model(pump_model_name_);
+    if (!protocol::read_telemetry(frame, length, telemetry, pump_address_, flow_min_, flow_max_,
+                                  model->current_per_count, model->power_per_count)) return false;
+    const auto &values = telemetry.values;
+    publish_control_mode_(static_cast<uint8_t>(values[protocol::slot::CONTROL_MODE_RAW]));
+    publish_operating_mode_(telemetry.operating_mode_raw);
+    ESP_LOGD(TAG, "MAGNA3 head raw=%.0f -> %.1f m", values[protocol::slot::HEAD_RAW], values[protocol::slot::HEAD]);
+    ESP_LOGD(TAG, "MAGNA3 starts=%.0f", values[protocol::slot::NUMBER_OF_STARTS]);
+    publish_values_(values, false);
+    if (controlled_by_text_)
+      controlled_by_text_->publish_state(
+          protocol::control_source_name(static_cast<uint8_t>(values[protocol::slot::CONTROL_SOURCE_RAW])));
+  } else if (stage == Stage::MEASURED) {
+    protocol::ExtendedMeasured measured;
+    if (!protocol::read_extended_measured(frame, length, measured, pump_address_)) return false;
+    extended_ok_ = true;
+    extended_failures_ = 0;
+    publish_values_(measured.values, true);
+    if (pump_clock_text_ && measured.clock_valid) {
+      std::array<char, ESPTime::STRFTIME_BUFFER_SIZE> clock;
+      ESPTime::from_epoch_local(static_cast<time_t>(measured.clock_epoch))
+          .strftime_to(clock, "%Y-%m-%d %H:%M:%S");
+      pump_clock_text_->publish_state(clock.data());
+    }
+  } else if (stage == Stage::CONFIG) {
+    protocol::SensorValues values;
+    if (!protocol::read_extended_config(frame, length, values, pump_address_)) return false;
+    config_failures_ = 0;
+    publish_values_(values, true);
+  } else {
+    return false;
+  }
+  finish_stage_(stage);
+  return true;
 }
 // Opt-in discovery: sweeps IDs 0..255 of several GENI classes and logs raw replies so unknown data items
 // (strings, parameters, INFO scaling) can be decoded offline. Only GET/INFO requests are sent, never SET.
 struct ProbeTarget { uint8_t data_class, os; const char *name; };
 static constexpr ProbeTarget PROBE_TARGETS[] = {
     {0x02, 3, "measured INFO"}, {0x02, 0, "measured GET"}, {0x04, 0, "parameter GET"},
-    {0x05, 0, "reference GET"}, {0x07, 0, "ASCII GET"}, {0x0C, 0, "class 0x0C GET"}};
+    {0x05, 0, "reference GET"}, {0x07, 0, "ASCII GET"}, {0x0C, 0, "class 0x0C GET"},
+    {0x04, 3, "parameter INFO"}, {0x0C, 3, "class 0x0C INFO"},
+    {0x0B, 0, "class 0x0B GET"}, {0x0B, 3, "class 0x0B INFO"},
+    {0x0E, 0, "class 0x0E GET"}, {0x0E, 3, "class 0x0E INFO"},
+    {0x0F, 0, "class 0x0F GET"}, {0x0F, 3, "class 0x0F INFO"}};
 static constexpr size_t PROBE_CHUNKS = 32;  // 32 x 8 IDs
 void Magna3::run_probe_() {
   if (!discovery_ || !ready_ || probe_waiting_ || pending_ || telemetry_pending_ ||
@@ -366,7 +488,6 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
         continue;
       }
       const char *mode_ack = protocol::mode_ack(rx_.data(), length, pump_address_);
-      protocol::Telemetry telemetry;
       uint16_t raw;
       if (probe_waiting_ && rx_[0] == 0x24 && rx_[4] == probe_class_) {
         const auto &target = PROBE_TARGETS[probe_step_ / PROBE_CHUNKS];
@@ -377,15 +498,8 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
         cancel_timeout("probe_timeout");
         probe_waiting_ = false;
         probe_step_++;
-      } else if (telemetry_pending_ && protocol::read_telemetry(rx_.data(), length, telemetry, pump_address_, flow_min_, flow_max_)) {
-        telemetry_pending_ = false;
-        cancel_timeout("telemetry_timeout");
-        publish_control_mode_(static_cast<uint8_t>(telemetry.values[11]));
-        publish_operating_mode_(telemetry.operating_mode_raw);
-        ESP_LOGD(TAG, "MAGNA3 head raw=%.0f -> %.1f m", telemetry.values[4], telemetry.values[9]);
-        ESP_LOGD(TAG, "MAGNA3 starts=%.0f", telemetry.values[10]);
-        for (size_t index = 0; index < telemetry_sensors_.size(); index++)
-          if (telemetry_sensors_[index]) telemetry_sensors_[index]->publish_state(telemetry.values[index]);
+      } else if (telemetry_pending_ && handle_telemetry_reply_(rx_.data(), length)) {
+        // Published and, if more groups are due, the next request has been sent.
       } else if (awaiting_get_ && protocol::read_value(rx_.data(), length, raw, pump_address_, awaiting_get_)) {
         pending_ = awaiting_get_ = false;
         failures_ = 0;
@@ -414,8 +528,10 @@ void Magna3::receive_(const uint8_t *data, size_t size) {
                  (mode_write_ == ModeWrite::WAIT_ACK || mode_write_ == ModeWrite::READBACK)) {
         if (mode_ack && rx_[5] == 0) {
           if (operating_write_) ESP_LOGD(TAG, "RX operating mode class03 ACK: success");
-          else ESP_LOGD(TAG, "RX class03 ACK: success");
-          mode_write_ = ModeWrite::READBACK;
+          else {
+            ESP_LOGD(TAG, "RX class03 ACK: success");
+            mode_write_ = ModeWrite::READBACK;
+          }
         } else {
           char ack_buffer[format_hex_pretty_size(100)];
           format_hex_pretty_to(ack_buffer, rx_.data(), std::min(length, (size_t)100));

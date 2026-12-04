@@ -27,6 +27,15 @@ web_server:
   - id: grundfos_statistics
     name: Statistics
     sorting_weight: 50
+  - id: grundfos_configuration
+    name: Configuration
+    sorting_weight: 30
+  - id: grundfos_alarms
+    name: Alarms
+    sorting_weight: 40
+  - id: grundfos_diagnostics
+    name: Raw Values
+    sorting_weight: 60
   - id: system_diagnostics
     name: Diagnostics
     sorting_weight: 20000
@@ -180,6 +189,95 @@ sensor:
       sorting_group_id: system_diagnostics
       sorting_weight: 40
     entity_category: diagnostic
+  volume_flow:
+    name: Volume Flow
+    web_server:
+      sorting_group_id: grundfos_statistics
+      sorting_weight: 5
+  alarm_code:
+    name: Alarm Code
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 10
+    entity_category: diagnostic
+  warning_code:
+    name: Warning Code
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 20
+    entity_category: diagnostic
+  alarm_log_1:
+    name: Alarm Log 1
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 30
+    entity_category: diagnostic
+  alarm_log_2:
+    name: Alarm Log 2
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 40
+    entity_category: diagnostic
+  alarm_log_3:
+    name: Alarm Log 3
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 50
+    entity_category: diagnostic
+  alarm_log_4:
+    name: Alarm Log 4
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 60
+    entity_category: diagnostic
+  alarm_log_5:
+    name: Alarm Log 5
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 70
+    entity_category: diagnostic
+  warning_log_1:
+    name: Warning Log 1
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 80
+    entity_category: diagnostic
+  warning_log_2:
+    name: Warning Log 2
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 90
+    entity_category: diagnostic
+  warning_log_3:
+    name: Warning Log 3
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 100
+    entity_category: diagnostic
+  warning_log_4:
+    name: Warning Log 4
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 110
+    entity_category: diagnostic
+  warning_log_5:
+    name: Warning Log 5
+    web_server:
+      sorting_group_id: grundfos_alarms
+      sorting_weight: 120
+    entity_category: diagnostic
+  controller_gain:
+    name: Controller Gain Kp
+    web_server:
+      sorting_group_id: grundfos_configuration
+      sorting_weight: 10
+    entity_category: diagnostic
+  controller_integral_time:
+    name: Controller Integral Time Ti
+    web_server:
+      sorting_group_id: grundfos_configuration
+      sorting_weight: 20
+    entity_category: diagnostic
 select:
 - platform: grundfos_magna3
   grundfos_magna3_id: magna3
@@ -204,3 +302,19 @@ text_sensor:
   web_server:
     sorting_group_id: grundfos_control
     sorting_weight: 20
+- platform: grundfos_magna3
+  type: controlled_by
+  grundfos_magna3_id: magna3
+  id: magna3_controlled_by
+  name: Controlled By
+  web_server:
+    sorting_group_id: grundfos_configuration
+    sorting_weight: 30
+- platform: grundfos_magna3
+  type: pump_clock
+  grundfos_magna3_id: magna3
+  id: magna3_pump_clock
+  name: Pump Date and Time
+  web_server:
+    sorting_group_id: grundfos_configuration
+    sorting_weight: 40

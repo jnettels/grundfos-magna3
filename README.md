@@ -63,15 +63,27 @@ The complete Min/Max → Normal → setpoint sequence has automated host coverag
 
 ## Telemetry
 
-The existing batch GET runs every 5 seconds and exposes:
+Every 5 seconds the component reads class 0x02 (8 bit values). When the pump answers, class 0x0E (32 bit values, high precision) follows in the same cycle, and class 0x0F (configuration) once a minute. If class 0x0E does not answer three times in a row, the coarser class 0x02 values are used again and class 0x0E is retried every 60 seconds.
 
-- Head (m), Liquid Temperature (°C).
-- Power (W), Motor Current (A), Motor Speed (rpm).
-- Energy Consumption (kWh, total increasing), Operating Hours (h), Number of Starts.
+| Entity | Source | Notes |
+| --- | --- | --- |
+| Volume Flow (m³/h) | class 0x0E ID 193 (float) | Calculated by the pump. Fallback: class 0x02 ID 0x27, about 0.4 m³/h per count on a 25-40. |
+| Head (m) | class 0x0E ID 192 (float) | Fallback: class 0x02 ID 0x25, empirical conversion. |
+| Motor Speed (rpm) | class 0x0E ID 190 (float) | Fallback: class 0x02 IDs 0x23/0x24. |
+| Motor Current (A) | class 0x0E ID 89 (mA) | Fallback: class 0x02 ID 0x1E; scaling per pump model. |
+| Power (W) | class 0x0E ID 37 | Fallback: class 0x02 ID 0x22; scaling per pump model. |
+| Operating Hours (h) | class 0x0E ID 40 (seconds) | Fallback: class 0x02 IDs 0x18/0x19, 2 h resolution. |
+| Liquid Temperature (°C), Number of Starts, Energy Consumption (kWh) | class 0x02 | No more precise register known. |
+| Alarm Code, Warning Code, Alarm Log 1-5, Warning Log 1-5 | class 0x02 IDs 158, 156, 163-167, 173-177 | 255 (not available) is not published. |
+| Controller Gain Kp, Controller Integral Time Ti (s) | class 0x0F IDs 94, 95 | **Provisional**: identified by value in one Constant Flow report (Kp 1.0, Ti 8.0 s), not yet checked after a change. |
+| Controlled By (text sensor `type: controlled_by`) | class 0x02 ID 90 | Bit 5 set: Grundfos GO/BLE took control, clear: Pump. Only two states have been observed. |
+| Pump Date and Time (text sensor `type: pump_clock`) | class 0x0E ID 30 (Unix time) | Formatted in the ESPHome time zone, like Grundfos GO. |
 
-Diagnostics: **Head Raw, Flow Raw, Control Source Raw, Control Mode Raw**. Operating Mode is a separate text sensor. The full operating-status byte is retained in DEBUG logs.
+Diagnostics: **Head Raw, Flow Raw, Control Source Raw, Control Mode Raw**. Operating Mode is a separate text sensor (`type: operating_mode`, the default). The full operating-status byte is retained in DEBUG logs.
 
-**Constant Flow Setpoint is not Flow telemetry.** The setpoint conversion to m³/h is established; the physical scaling of Flow Raw telemetry is still unresolved. There is no physical Flow sensor in this version.
+The pump's own display values match these registers: Grundfos GO shows "calculated flow", head, speed, current and power from the same data. Heat energy monitoring, the external setpoint and the outdoor temperature are blank in the reports of the tested pump and are not exposed. Configuration flags of the report (FLOWLIMIT, night setback, local mode, key lock, analogue input, relays, application selection, multi-pump profile, alarm enables) could not yet be assigned to registers.
+
+**Constant Flow Setpoint is not Flow telemetry.** The setpoint is the target, Volume Flow is the value calculated by the pump.
 
 ## Installation
 
@@ -123,8 +135,8 @@ The BLE Connection switch releases the pump for Grundfos GO: turn it OFF, connec
 ## Known limitations
 
 - Tested on one model; no all-model support claim.
-- **Empirical Head conversion:** fitted to measured values on MAGNA3 25-80 180, not established as universal protocol scaling.
-- **Unknown:** Flow Raw physical scaling, the upper bits of 0x55, and the semantic meaning of Control Source Raw 0x5A. No interpretation is guessed.
+- **Empirical Head conversion** (class 0x02 fallback only): fitted to measured values on MAGNA3 25-80 180, not established as universal protocol scaling.
+- **Unknown:** the upper bits of 0x55 and the full meaning of Control Source Raw 0x5A (only bit 5 is interpreted). Class 0x0E/0x0F registers were identified from Grundfos GO reports of one MAGNA3 25-40 and may differ on other models.
 - All six numbers remain visible. Inactive writes are rejected by the component, not hidden dynamically by the UI.
 - External changes become visible on polling. Busy writes are rejected, not placed in an unbounded queue.
 - Radio coverage and BLE connection exclusivity affect availability. Diagnostic telemetry can retain its last reading during failures; it is not proof of a live connection.
@@ -138,7 +150,7 @@ Requests start with 0x27; responses with 0x24. GENIBus CRC uses polynomial 0x102
 
 Class 0x02 / 0x70 provides Control Mode readback. Class 0x02 / 0x55 provides operating status; `raw_55 & 0x03` maps to Normal/Stop/Min/Max. SET to 0x70 or 0x55 was rejected by the tested pump and is not emitted here. This is not a claim that all GENI class-02 commands are read-only.
 
-Current batch IDs: `18 19 1E 22 23 24 25 27 3A 5A 98 99 0B 0C 70 55`. Requests/responses are 24 bytes; outgoing BLE writes are split into 20+4 bytes. Complete length, addresses, class/count and CRC are validated before publication.
+Current class 0x02 batch IDs: `18 19 1E 22 23 24 25 27 3A 5A 98 99 0B 0C 70 55 9E 9C A3-A7 AD-B1`. Class 0x0E IDs `1E 28 25 59 BE C0 C1` (decimal 30 40 37 89 190 192 193) and class 0x0F IDs 94 and 95 are read afterwards. Class 0x0E/0x0F values are big-endian 32 bit; 0x7FFFFFFF/0xFFFFFFFF mean not available. Outgoing BLE writes are split into 20-byte chunks. Complete length, addresses, class/count and CRC are validated before publication.
 
 ## Development and verification
 
